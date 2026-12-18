@@ -5,7 +5,7 @@ package com.ybblab.ddremote.engine;
 
 import android.content.Context;
 import android.hardware.display.VirtualDisplay;
-import android.media.MediaProjection;
+import android.media.projection.MediaProjection;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Surface;
