@@ -454,7 +454,6 @@ class RemoteService : Service() {
                 if (silent) {
                     setGroup("silent_session")
                     setGroupSummary(false)
-                    setShowBadge(false)
                 }
             }
             .build()
