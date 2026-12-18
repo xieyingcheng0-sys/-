@@ -2708,12 +2708,18 @@
     } else if (mode === 'error') {
       screenSource = 'virtual';
       updateScreenSourceUi();
-      showNote(words.screenSourceError);
+      showNote(words.screenSourceError + (reason ? '（' + reason + '）' : ''));
     }
   }
   $('screen-source')?.addEventListener('click', () => {
     const wanted = screenSource === 'real' ? 'virtual' : 'real';
-    tellHost({ type: 'screen_mode', mode: wanted });
+    // The switch is executed by the phone's engine, so it must travel over the same control
+    // channel as other device commands. tellHost() only reaches the local shell, which does
+    // not forward screen_mode, so the request used to be silently dropped and the UI hung.
+    if (!out.send(JSON.stringify({ type: 'screen_mode', mode: wanted }))) {
+      showNote(words.operationFailed);
+      return;
+    }
     if (wanted === 'real') showNote(words.screenSourceAwaiting);
   });
   updateScreenSourceUi();

@@ -535,7 +535,11 @@ class RemoteHttpServer(
             screenSource = next
             Log.i("DDRemote", "screen source switched to $next on display $newId")
         }
-        // New display -> new stream id; a key frame makes the first picture arrive quickly.
+        // The engine rebuilt its display and released the old H.264 encoder while creating the
+        // new source. Re-apply the stream config so a fresh encoder is created for this display
+        // and its video_config (with a bumped stream id) reaches the controller, which then
+        // resets its decoder. Without this the mirror can stay black or fall back to JPEG.
+        syncStreamConfig(null)
         requestKeyFrame()
         broadcastScreenModeState(next)
     }
