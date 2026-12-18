@@ -195,8 +195,9 @@ class RemoteHttpServer(
     }
 
     private val h264Listener = EngineBridge.H264Listener { streamId, ptsUs, flags, data ->
-        // The shell engine keeps encoding the virtual screen; drop its frames while the real screen is selected.
-        if (screenSource == "real") return@H264Listener
+        // Both the virtual screen and the real-screen mirror are encoded by this shell engine and
+        // arrive here. The engine rebuilds the display (and bumps streamId) on every source switch,
+        // so the controller resets its decoder automatically. No source-based dropping needed.
         dispatchH264(streamId, ptsUs, flags, data)
     }
 
@@ -484,46 +485,59 @@ class RemoteHttpServer(
 
     // ---- real-screen source: owner-authorized MediaProjection mirroring the physical screen ----
 
-    /** Controller asked for a source. Switching to real needs a one-time system consent dialog on the phone. */
+    /** Controller asked for a source. Both sources are shell-engine displays; no phone-side consent needed. */
     private fun requestScreenSource(session: WsSession, wanted: String) {
         if (!session.canUseSession()) return
-        if (wanted == "virtual") {
-            switchScreenSource("virtual")
-            return
-        }
-        // Real screen: if not authorized yet, open the owner-facing consent Activity.
-        val capturer = (context.applicationContext as RemoteApp).realScreenCapturer
-        if (capturer.isRunning) {
-            switchScreenSource("real")
-        } else {
-            broadcastScreenModeState("awaiting_permission")
-            RealScreenPermissionActivity.launch(context, switchToReal = true)
-        }
+        switchScreenSource(wanted)
     }
 
-    /** Switches the active frame source and tells every controller to rebuild its decoder. */
+    /**
+     * Switches the active frame source by rebuilding the shell engine's VirtualDisplay:
+     *   real    -> AUTO_MIRROR over display 0 (scrcpy-style, no consent, no root)
+     *   virtual -> the isolated virtual workspace (original behaviour)
+     * The engine bumps streamId on rebuild, so controllers reset their decoder automatically.
+     */
     private fun switchScreenSource(next: String) {
+        if (next != "virtual" && next != "real") return
         if (screenSource == next) {
             broadcastScreenModeState(next)
             return
         }
-        if (next == "real") {
-            val capturer = (context.applicationContext as RemoteApp).realScreenCapturer
-            if (!capturer.isRunning) {
-                broadcastScreenModeState("awaiting_permission")
+        synchronized(displayLock) {
+            // Tear down whatever display is currently up before creating the other kind.
+            runCatching { bridge.call("release_display") }
+            displayActive = false
+            val cmd = if (next == "real") {
+                JSONObject().put("op", "mirror_start")
+            } else {
+                startDisplayCommand()
+            }
+            val started = runCatching { bridge.call(cmd).json }.getOrNull()
+            val newId = started?.optInt("display", -1) ?: -1
+            if (started?.optBoolean("ok") != true || newId <= 0) {
+                // Roll back to the old source so the session is never left with no picture.
+                runCatching { bridge.call("release_display") }
+                val rollback = runCatching { bridge.call(startDisplayCommand()).json }.getOrNull()
+                screenSource = "virtual"
+                activeDisplayId = rollback?.optInt("display", -1) ?: -1
+                displayActive = activeDisplayId > 0
+                broadcastScreenModeState("error")
+                wsSessions.forEach { s ->
+                    if (s.canUseSession()) s.enqueueText(JSONObject()
+                        .put("type", "screen_mode").put("mode", "error")
+                        .put("reason", started?.optString("error").orEmpty().ifBlank { "mirror_start_failed" }).toString())
+                }
+                Log.w("DDRemote", "screen source switch to $next failed; rolled back")
                 return
             }
+            activeDisplayId = newId
+            displayActive = true
+            screenSource = next
+            Log.i("DDRemote", "screen source switched to $next on display $newId")
         }
-        screenSource = next
-        // A different stream id forces the controller to reset its decoder for the new picture.
-        if (next == "real") {
-            announceRealScreenConfig()
-            (context.applicationContext as RemoteApp).realScreenCapturer.requestKeyFrame()
-        } else {
-            requestKeyFrame()
-        }
+        // New display -> new stream id; a key frame makes the first picture arrive quickly.
+        requestKeyFrame()
         broadcastScreenModeState(next)
-        Log.i("DDRemote", "screen source switched to $next")
     }
 
     /** Called by RemoteService after the owner grants MediaProjection. */

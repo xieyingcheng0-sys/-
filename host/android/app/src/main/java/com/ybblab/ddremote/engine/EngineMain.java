@@ -542,6 +542,21 @@ public final class EngineMain {
                 if (!started) result.put("error", controller.getLastError());
                 return new Reply(result, null);
             }
+            case "mirror_start": {
+                // Owner-selected real-screen source: mirror the physical display via the shell identity.
+                // No consent dialog, no root. Uses the same H264 pipeline; a fresh stream id forces the
+                // controller to rebuild its decoder for the new picture.
+                boolean started = controller.startMirror();
+                controller.setStreamQuality(60, 0, request.optInt("scale", 800));
+                id = controller.getDisplayId();
+                result.put("ok", started && id > 0)
+                        .put("display", id)
+                        .put("mirror", true)
+                        .put("width", controller.getWidth())
+                        .put("height", controller.getHeight());
+                if (!started) result.put("error", controller.getLastError());
+                return new Reply(result, null);
+            }
             case "resize": {
                 int[] nativeScreen = controller.nativeScreen();
                 boolean own = request.has("width") && request.has("height");

@@ -112,6 +112,8 @@ final class VirtualDisplayController {
     private final AtomicBoolean streamEncoding = new AtomicBoolean(false);
 
     private static final ComponentName HOME = new ComponentName("com.ybblab.ddremote", "com.ybblab.ddremote.VirtualHomeActivity");
+    /** True while the "real screen" source is active: mirror display 0 instead of the isolated workspace. */
+    private volatile boolean mirrorMode;
     private volatile int displayId = -1;
     private volatile Set<String> allowedPackages = Set.of();
     private volatile String permissionControllerPackage;
@@ -149,6 +151,9 @@ final class VirtualDisplayController {
     }
 
     private boolean allowedContent() {
+        // In real-screen mirror mode the mirrored surface contains display 0's pixels, not windows
+        // owned by this virtual display, so the isolated-workspace whitelist does not apply.
+        if (mirrorMode) return true;
         return DisplayContentInspector.isAllowedContent(displayId, allowedPackages, HOME, permissionControllerPackage());
     }
 
@@ -422,6 +427,67 @@ final class VirtualDisplayController {
             status = "READY";
             return true;
         } catch (Throwable t) {
+            releaseDisplay();
+            return fail(t.getClass().getSimpleName() + ": " + safeMessage(t));
+        }
+    }
+
+    /**
+     * Owner-selected "real screen" source: mirror the phone's physical display (display 0) using the
+     * shell identity's CAPTURE_VIDEO_OUTPUT privilege. This is the scrcpy approach — no MediaProjection
+     * consent dialog and no root. Reuses the exact same capture + H264 pipeline as the virtual screen;
+     * only the VirtualDisplay flags and the content gate differ. The caller must have released any
+     * prior virtual display first (host does this via "release_display").
+     */
+    synchronized boolean startMirror() {
+        releaseDisplay();
+        int[] nativeScreen = nativeScreen();
+        this.width = nativeScreen[0];
+        this.height = nativeScreen[1];
+        this.density = nativeScreen[2];
+        int density = this.density;
+        status = "STARTING";
+        lastError = "";
+        mirrorMode = true;
+        try {
+            Context sys = resolveContext();
+            DisplayManager dm = (DisplayManager) sys.getSystemService(Context.DISPLAY_SERVICE);
+            if (dm == null) {
+                mirrorMode = false;
+                return fail("DisplayManager unavailable");
+            }
+            Pipeline pipe = createPipeline(this.width, this.height);
+            HandlerThread thread = pipe.thread;
+            ImageReader imageReader = pipe.reader;
+            SurfaceTee tee = pipe.tee;
+            Surface displaySurface = pipe.surface;
+            frames = pipe.store;
+
+            int flags = PlatformCompat.mirrorDisplayFlags(Build.VERSION.SDK_INT);
+            Handler mainHandler = new Handler(android.os.Looper.getMainLooper());
+            DisplayState state = new DisplayState();
+            VirtualDisplay created = dm.createVirtualDisplay(
+                    DISPLAY_NAME + "-mirror", this.width, this.height, density, null, flags, state, mainHandler);
+            if (created == null || created.getDisplay() == null) {
+                if (tee != null) tee.close();
+                imageReader.close();
+                thread.quitSafely();
+                mirrorMode = false;
+                return fail("createVirtualDisplay(mirror) returned null");
+            }
+            created.setSurface(displaySurface);
+
+            frameThread = thread;
+            reader = imageReader;
+            surfaceTee = tee;
+            display = created;
+            displayState = state;
+            displayId = created.getDisplay().getDisplayId();
+            status = "READY";
+            Log.i(TAG, "real-screen mirror started on display " + displayId + " " + width + "x" + height);
+            return true;
+        } catch (Throwable t) {
+            mirrorMode = false;
             releaseDisplay();
             return fail(t.getClass().getSimpleName() + ": " + safeMessage(t));
         }
@@ -1423,6 +1489,7 @@ final class VirtualDisplayController {
         pointerDown = false;
         latestFrameAtMs = 0L;
         lastLaunchedComponent = null;
+        mirrorMode = false;
         status = "STOPPED";
         return true;
     }

@@ -35,6 +35,19 @@ final class PlatformCompat {
     }
 
     /**
+     * Flags for mirroring the physical screen (scrcpy-style), used by the owner-selected "real screen"
+     * source. AUTO_MIRROR makes the virtual display show display 0's content instead of an isolated
+     * workspace. Crucially OWN_CONTENT_ONLY / OWN_DISPLAY_GROUP / DESTROY_CONTENT_ON_REMOVAL are omitted:
+     * they would block mirroring or detach the mirrored content. The shell identity already holds
+     * CAPTURE_VIDEO_OUTPUT, so no MediaProjection consent dialog is required.
+     */
+    static int mirrorDisplayFlags(int sdk) {
+        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR | SUPPORTS_TOUCH | TRUSTED;
+        if (hasOwnDisplayFocus(sdk)) flags |= OWN_FOCUS;
+        return flags;
+    }
+
+    /**
      * Flags for a VirtualDisplay hosted inside a VirtualDeviceManager VirtualDevice.
      * Omits OWN_DISPLAY_GROUP so Android 17's LogicalDisplayMapper assigns the VirtualDevice's own
      * non-default display group instead of falling back to Group 0 via DisplayGroupAllocator.
