@@ -1,0 +1,57 @@
+name: Build DD-Remote Host APK
+
+# 基于 Apache-2.0 的 ybblab/DD-Remote 源码编译被控端 Host APK。
+# 只在 ddremote 分支 push 或手动触发时运行，不影响 main 分支上的自建工程。
+on:
+  push:
+    branches: [ ddremote ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: 下载源码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK / NDK / CMake
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platforms;android-35" "build-tools;35.0.0" \
+            "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "sdk.dir=$ANDROID_HOME" > host/android/local.properties
+
+      - name: 生成正式签名密钥
+        run: |
+          keytool -genkeypair -v \
+            -keystore host/android/release.keystore \
+            -alias remotecontrol -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass remotecontrol123 -keypass remotecontrol123 \
+            -dname "CN=DDHost, OU=Personal, O=Personal, L=CN, ST=CN, C=CN"
+
+      - name: 编译 Host release APK
+        env:
+          DDREMOTE_KEYSTORE: ${{ github.workspace }}/host/android/release.keystore
+          DDREMOTE_KEYSTORE_PASSWORD: remotecontrol123
+          DDREMOTE_KEY_ALIAS: remotecontrol
+          DDREMOTE_KEY_PASSWORD: remotecontrol123
+        run: |
+          cd host/android
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: 上传正式签名 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ddremote-host-release-apk
+          path: host/android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
