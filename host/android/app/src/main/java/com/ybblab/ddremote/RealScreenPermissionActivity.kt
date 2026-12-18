@@ -53,6 +53,10 @@ class RealScreenPermissionActivity : Activity() {
                 try {
                     val manager = getSystemService(MediaProjectionManager::class.java)
                     val projection = manager.getMediaProjection(resultCode, data)
+                    // Now that an active MediaProjection token exists, promote the running daemon's
+                    // foreground service to the mediaProjection type BEFORE createVirtualDisplay().
+                    // Android 14 requires this order; declaring it earlier crashes the daemon at boot.
+                    RemoteService.promoteForMediaProjection()
                     app.realScreenCapturer.start(projection, BIT_RATE, FPS)
                     Log.i(TAG, "real screen capture authorized and started")
                     app.onRealScreenReady()

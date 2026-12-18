@@ -81,6 +81,7 @@ class RemoteService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         NotificationGate.ensureChannels(this)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -144,10 +145,14 @@ class RemoteService : Service() {
             engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         }
         prefs.edit().putBoolean("active", true).apply()
+        // Start as specialUse only. Android 14 forbids declaring mediaProjection before the owner
+        // has granted an active MediaProjection token; doing so at boot throws SecurityException
+        // and crash-loops the daemon. We promote to mediaProjection only after consent is granted
+        // (see promoteForegroundForMediaProjection), which is the order the platform requires.
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(
                 NOTIFICATION_ID, notification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
         } else {
             startForeground(NOTIFICATION_ID, notification())
@@ -463,6 +468,7 @@ class RemoteService : Service() {
     }
 
     override fun onDestroy() {
+        instance = null
         app.accountless.stop()
         releaseStandby()
         if (screenReceiverRegistered) {
@@ -533,8 +539,32 @@ class RemoteService : Service() {
         /** When the running session started, for the elapsed time on the phone's screen. */
         @Volatile var startedAtMs = 0L
         @Volatile private var current: RemoteHttpServer? = null
+        @Volatile private var instance: RemoteService? = null
 
         fun viewers(): List<RemoteHttpServer.Viewer> = current?.viewers().orEmpty()
+
+        /**
+         * Promote the already-running foreground service to the mediaProjection type. This must only
+         * be called after the owner granted an active MediaProjection token — Android 14 rejects the
+         * mediaProjection type at boot when no token exists (SecurityException + crash loop). The
+         * service is started as specialUse only; upgrading here is the platform-sanctioned order.
+         */
+        fun promoteForMediaProjection() {
+            // Synchronous: the caller (RealScreenPermissionActivity.onActivityResult) is already on
+            // the main thread, and createVirtualDisplay() must run only after this type upgrade.
+            val svc = instance ?: return
+            if (svc.destroyed || Build.VERSION.SDK_INT < 34) return
+            try {
+                svc.startForeground(
+                    NOTIFICATION_ID, svc.notification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+                android.util.Log.i("DDRemote", "FGS promoted to mediaProjection after owner consent")
+            } catch (t: Throwable) {
+                android.util.Log.w("DDRemote", "could not promote FGS to mediaProjection", t)
+            }
+        }
 
         /** Ends one controller's connection; see [RemoteHttpServer.disconnect]. */
         fun disconnect(sessionId: String) { current?.disconnect(sessionId) }
