@@ -47,6 +47,7 @@ jobs:
           DDREMOTE_KEY_PASSWORD: remotecontrol123
         run: |
           cd host/android
+          chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: 上传正式签名 APK
