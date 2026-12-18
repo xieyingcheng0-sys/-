@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.example.remotecontrol.R
 import com.example.remotecontrol.core.InputCommand
+import com.example.remotecontrol.transport.LanSignalingClient
+import com.example.remotecontrol.transport.LanSignalingServer
 import com.example.remotecontrol.transport.TunnelKind
 import org.webrtc.SurfaceViewRenderer
 
@@ -27,6 +29,7 @@ class ControlActivity : AppCompatActivity() {
     private lateinit var connectButton: Button
     private lateinit var statusText: TextView
     private lateinit var engine: ClientRtcEngine
+    private var signaling: LanSignalingClient? = null
     private var tunnelKind = TunnelKind.LAN
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,12 +58,31 @@ class ControlActivity : AppCompatActivity() {
         setupTouchControl()
     }
 
+    /** 连接被控端：建立 TCP 信令 → 收到 offer 自动回 answer → WebRTC 直连出画面 */
     private fun connectTo(address: String) {
-        statusText.text = "连接中（${tunnelKind.label}）→ $address"
-        // 阶段 4：这里创建 WebSocketSignaling 连接信令服务器，
-        // 收到 offer → ClientRtcEngine 自动回 answer → 建立 P2P
-        // 当前先显示占位，信令实现见 WebSocketSignaling.kt
-        Log.d(TAG, "connect to $address via ${tunnelKind.label}")
+        if (tunnelKind != TunnelKind.LAN) {
+            statusText.text = "${tunnelKind.label} 需要 AAR 集成，当前请选局域网直连"
+            return
+        }
+        val parts = address.split(":")
+        val host = parts[0].trim()
+        val port = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: LanSignalingServer.DEFAULT_PORT
+        if (host.isEmpty()) {
+            Toast.makeText(this, "请输入被控端 IP", Toast.LENGTH_SHORT).show()
+            return
+        }
+        statusText.text = "连接中（局域网）→ $host:$port"
+        Log.d(TAG, "connect to $host:$port")
+
+        signaling?.close()
+        val client = LanSignalingClient(host, port)
+        signaling = client
+        // setSignaling 注册消息处理器；被控端在连入后发 offer，引擎自动回 answer
+        engine.setSignaling(client)
+        client.connect(
+            onConnected = { runOnUiThread { statusText.text = "信令已连接，等待画面…" } },
+            onFailure = { msg -> runOnUiThread { statusText.text = "连接中断：$msg" } }
+        )
     }
 
     private fun setupTouchControl() {
@@ -85,6 +107,7 @@ class ControlActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        signaling?.close()
         engine.close()
     }
 }

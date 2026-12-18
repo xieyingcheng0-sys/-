@@ -1,6 +1,8 @@
 package com.example.remotecontrol.host
 
 import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjection
 import android.util.Log
 import com.example.remotecontrol.core.InputCommand
 import com.example.remotecontrol.core.InputDispatcher
@@ -37,7 +39,8 @@ class HostRtcEngine(private val context: Context) {
     private var dataChannel: DataChannel? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var videoTrack: VideoTrack? = null
-    private var capturer: ScreenCapturer? = null
+    private var videoSource: VideoSource? = null
+    private var capturer: ScreenCapturerAndroid? = null
     private var signaling: Signaling? = null
 
     val isConnected: Boolean
@@ -70,10 +73,30 @@ class HostRtcEngine(private val context: Context) {
         signaling.onRemoteMessage { msg -> handleSignalingMessage(msg) }
     }
 
+    /**
+     * 用 WebRTC 官方的 ScreenCapturerAndroid 把 MediaProjection 的真实画面喂给视频轨。
+     * 它内部自己创建 VirtualDisplay，因此 CaptureService 不需要再创建一块离屏 Surface。
+     * 授权 data 来自 MainActivity 的 createScreenCaptureIntent 回调；Android 14+ 只允许消费一次。
+     */
+    fun startScreenCapture(permissionData: Intent, width: Int = 720, height: Int = 1280, fps: Int = 20) {
+        val f = factory ?: throw IllegalStateException("initialize() first")
+        val cap = ScreenCapturerAndroid(permissionData, object : MediaProjection.Callback() {
+            override fun onStop() { Log.d(TAG, "MediaProjection stopped by system") }
+        })
+        val source = f.createVideoSource(cap.isScreencast)
+        val helper = SurfaceTextureHelper.create("ScreenCaptureThread", null)
+        cap.initialize(helper, context, source.capturerObserver)
+        cap.startCapture(width, height, fps)
+        capturer = cap
+        videoSource = source
+        surfaceTextureHelper = helper
+        videoTrack = f.createVideoTrack(VIDEO_TRACK_ID, source)
+        Log.d(TAG, "screen capture started ${width}x${height}@${fps}")
+    }
+
     /** 被控端连上信令后，主动创建 offer（和魅影一致：host 是 offer 发起方） */
     fun createOffer() {
         val pc = ensurePeerConnection()
-        // 添加视频轨（屏幕捕获）——阶段 3 接入 MediaProjection 的 Surface
         addScreenTrack(pc)
         // 创建控制数据通道
         dataChannel = pc.createDataChannel(DATA_CHANNEL_LABEL, DataChannel.Init())
@@ -168,29 +191,28 @@ class HostRtcEngine(private val context: Context) {
     }
 
     private fun addScreenTrack(pc: PeerConnection) {
-        // 阶段 3 接入 CaptureService 的 MediaProjection：
-        // 用 SurfaceTextureHelper + 自定义 VideoCapturer 把屏幕帧喂给 videoSource
-        // 当前先创建轨道骨架，保证 SDP 协商流程可跑通
-        val source = factory!!.createVideoSource(false)
-        videoTrack = factory!!.createVideoTrack(VIDEO_TRACK_ID, source)
-        pc.addTrack(videoTrack, listOf("screen_stream"))
-        Log.d(TAG, "screen track added (placeholder, capturer TODO)")
+        val track = videoTrack ?: run {
+            Log.w(TAG, "screen track not ready: call startScreenCapture() first")
+            return
+        }
+        pc.addTrack(track, listOf("screen_stream"))
+        Log.d(TAG, "screen track added")
     }
 
     fun close() {
         dataChannel?.close()
         peerConnection?.close()
-        capturer?.stopCapture()
+        try { capturer?.stopCapture() } catch (_: Exception) {}
+        try { capturer?.dispose() } catch (_: Exception) {}
+        videoSource?.dispose()
         surfaceTextureHelper?.dispose()
         factory?.dispose()
         dataChannel = null
         peerConnection = null
         factory = null
+        capturer = null
+        videoSource = null
+        videoTrack = null
+        surfaceTextureHelper = null
     }
-}
-
-// 占位：阶段 3 实现真正的屏幕捕获器（把 MediaProjection 帧喂给 WebRTC）
-class ScreenCapturer {
-    fun startCapture() {}
-    fun stopCapture() {}
 }

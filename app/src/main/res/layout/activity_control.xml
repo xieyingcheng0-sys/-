@@ -22,7 +22,7 @@
             android:id="@+id/addressInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="被控端地址（如 192.168.1.5:8888 或 tc...）"
+            android:hint="被控端地址（如 192.168.1.5:8765）"
             android:inputType="textUri"
             android:singleLine="true" />
 

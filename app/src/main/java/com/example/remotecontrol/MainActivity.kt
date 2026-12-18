@@ -19,6 +19,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.remotecontrol.client.ControlActivity
 import com.example.remotecontrol.host.CaptureService
+import com.example.remotecontrol.transport.LanSignalingServer
 import com.example.remotecontrol.transport.TunnelKind
 
 /**
@@ -101,7 +102,8 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_SCREEN_CAPTURE && resultCode == Activity.RESULT_OK && data != null) {
             CaptureService.start(this, resultCode, data)
-            statusText.text = "屏幕共享已启动。请到系统设置开启本应用的无障碍服务以允许远程控制。"
+            val addr = "${CaptureService.localIpAddress(this)}:${LanSignalingServer.DEFAULT_PORT}"
+            statusText.text = "屏幕共享已启动。\n本机地址：$addr\n在主控端输入这个地址即可连接；\n若要远程点击/滑动，请到系统设置开启本应用的无障碍服务。"
             Toast.makeText(this, "请在设置中启用无障碍服务", Toast.LENGTH_LONG).show()
             // 引导用户去无障碍设置页
             try {
