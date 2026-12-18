@@ -145,7 +145,10 @@ class RemoteService : Service() {
         }
         prefs.edit().putBoolean("active", true).apply()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(
+                NOTIFICATION_ID, notification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+            )
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
@@ -535,5 +538,11 @@ class RemoteService : Service() {
 
         /** Ends one controller's connection; see [RemoteHttpServer.disconnect]. */
         fun disconnect(sessionId: String) { current?.disconnect(sessionId) }
+
+        /** Owner just granted MediaProjection; tell the live session to switch its video source to the real screen. */
+        fun onRealScreenReady() { current?.onRealScreenReady() }
+
+        /** Consent denied or capture failed; report it to connected controllers. */
+        fun reportRealScreenError(reason: String) { current?.reportRealScreenError(reason) }
     }
 }

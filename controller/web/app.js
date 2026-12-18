@@ -35,6 +35,9 @@
       viewModeControl: '当前：可控制（点此切换为仅查看）', viewModeViewOnly: '当前：仅查看（点此切换为可控制）',
       modeTitle: '选择操作模式', modeDesc: '连接已建立。选择只看画面，或允许在画面上点击和输入；之后可在工具栏随时切换。',
       modeView: '仅查看', modeControl: '远程控制', viewOnlyBadge: '仅查看模式', viewOnlyHint: '当前为仅查看模式，切换为“远程控制”后才能操作。',
+      screenSourceVirtual: '当前：虚拟屏幕（点此切换到真实屏幕）', screenSourceReal: '当前：真实屏幕（点此切回虚拟屏幕）',
+      screenSourceAwaiting: '请在被控手机上允许“录制屏幕”，然后会自动显示真实屏幕。',
+      screenSourceError: '无法开启真实屏幕，已切回虚拟屏幕。', realScreenBadge: '真实屏幕',
       tasks: '任务管理', done: '关闭面板', tasksLoading: '正在读取虚拟屏幕的任务…', tasksEmpty: '虚拟屏幕没有打开的应用。',
       tasksFailed: '暂时无法读取任务。', taskClose: '关闭', taskCloseLabel: n => `关闭 ${n}`, taskOpenLabel: n => `切换到 ${n}`, taskOpenFailed: '没能切换到这个应用，请重试。', taskCloseFailed: '应用没能关闭，请重试。',
       tasksClear: '清理全部', tasksClearing: '正在清理应用…', tasksClearFailed: '部分应用未能关闭，可以重试。',
@@ -132,6 +135,9 @@
       viewModeControl: 'Mode: Control (tap for view-only)', viewModeViewOnly: 'Mode: View only (tap to control)',
       modeTitle: 'Choose a mode', modeDesc: 'Connected. Watch the screen only, or allow tapping and typing on it. You can switch any time from the toolbar.',
       modeView: 'View only', modeControl: 'Control', viewOnlyBadge: 'View only', viewOnlyHint: 'View-only mode is on. Switch to Control to interact.',
+      screenSourceVirtual: 'Screen: Virtual (tap to switch to Real)', screenSourceReal: 'Screen: Real (tap to switch back to Virtual)',
+      screenSourceAwaiting: 'Allow "screen recording" on the phone; the real screen will appear automatically.',
+      screenSourceError: 'Could not start the real screen; switched back to virtual.', realScreenBadge: 'Real screen',
       tasks: 'Task manager', done: 'Close panel', tasksLoading: 'Loading virtual screen tasks…', tasksEmpty: 'No apps are open on the virtual screen.',
       tasksFailed: 'Could not load tasks.', taskClose: 'Close', taskCloseLabel: n => `Close ${n}`, taskOpenLabel: n => `Switch to ${n}`, taskOpenFailed: 'Could not switch to this app. Try again.', taskCloseFailed: 'Could not close the app. Try again.',
       tasksClear: 'Clear all', tasksClearing: 'Closing apps…', tasksClearFailed: 'Some apps could not be closed. Try again.',
@@ -1792,6 +1798,10 @@
         initH264Decoder(msg);
         return;
       }
+      if (msg.type === 'screen_mode') {
+        applyScreenMode(msg.mode, msg.reason);
+        return;
+      }
       if (msg.type === 'ended_by_phone') { endedByPhone(); return; }
       if (msg.type === 'taken_over') { endedByPhone('taken_over', msg.by || ''); return; }
       if (msg.type === 'locked') { showLock(); return; }
@@ -2674,6 +2684,39 @@
     imeInput.focus({ preventScroll: true });
     if (keyboardInset !== null) tellHost({ type: 'remote_keyboard', active: true, show: true });
   }
+
+  // ---- screen source: virtual screen (isolated) vs real screen (owner-authorized) ----
+  let screenSource = 'virtual';
+  function updateScreenSourceUi() {
+    const btn = $('screen-source');
+    if (!btn) return;
+    const real = screenSource === 'real';
+    btn.setAttribute('aria-pressed', String(real));
+    const tip = real ? 'screenSourceReal' : 'screenSourceVirtual';
+    btn.dataset.tip = tip;
+    const label = words[tip];
+    if (typeof label === 'string') { btn.dataset.label = label; btn.setAttribute('aria-label', label); }
+    workspace.classList.toggle('real-screen', real);
+  }
+  function applyScreenMode(mode, reason) {
+    if (mode === 'virtual' || mode === 'real') {
+      screenSource = mode;
+      updateScreenSourceUi();
+      if (mode === 'real') showNote(words.realScreenBadge);
+    } else if (mode === 'awaiting_permission') {
+      showNote(words.screenSourceAwaiting);
+    } else if (mode === 'error') {
+      screenSource = 'virtual';
+      updateScreenSourceUi();
+      showNote(words.screenSourceError);
+    }
+  }
+  $('screen-source')?.addEventListener('click', () => {
+    const wanted = screenSource === 'real' ? 'virtual' : 'real';
+    tellHost({ type: 'screen_mode', mode: wanted });
+    if (wanted === 'real') showNote(words.screenSourceAwaiting);
+  });
+  updateScreenSourceUi();
 
   // ---- view-only mode: the toolbar toggle and the mode dialog shown when entering a session ----
   function updateViewModeUi() {

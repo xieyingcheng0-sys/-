@@ -10,6 +10,7 @@ import com.ybblab.ddremote.adb.AirModePairingManager
 import com.ybblab.ddremote.adb.NetworkAdb
 import com.ybblab.ddremote.adb.PairingLog
 import com.ybblab.ddremote.access.Access
+import com.ybblab.ddremote.engine.RealScreenCapturer
 import com.ybblab.ddremote.rtc.RtcTransport
 import com.ybblab.ddremote.tailnet.TailnetManager
 import com.ybblab.ddremote.vault.KeystoreVault
@@ -57,7 +58,15 @@ class RemoteApp : Application(), AdbPairingHost {
     lateinit var sessions: Sessions
         private set
     val inputDiagnostics = InputDiagnostics()
+    /** Real-screen source, authorized by the owner through [RealScreenPermissionActivity]. */
+    val realScreenCapturer by lazy { RealScreenCapturer(this) }
     private val uiPrefs by lazy { getSharedPreferences("ui", MODE_PRIVATE) }
+
+    /** Called after the owner grants MediaProjection: ask the running session to switch its video source. */
+    fun onRealScreenReady() { RemoteService.onRealScreenReady() }
+
+    /** Called when authorization is denied or capture fails, so the controller can be told. */
+    fun reportRealScreenError(reason: String) { RemoteService.reportRealScreenError(reason) }
 
     /** The guided setup was finished once; later the app opens on its home page. */
     var setupDone: Boolean

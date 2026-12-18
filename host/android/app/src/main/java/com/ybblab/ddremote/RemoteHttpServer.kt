@@ -43,6 +43,7 @@ import com.ybblab.ddremote.tailnet.TailcatInvitations
 import javax.net.ssl.SSLSocket
 import com.ybblab.ddremote.rtc.RtcLink
 import com.ybblab.ddremote.rtc.RtcTransport
+import com.ybblab.ddremote.engine.RealScreenCapturer
 
 /**
  * TLS-only HTTP/1.1 Keep-Alive + WebSocket server.
@@ -120,6 +121,8 @@ class RemoteHttpServer(
         val clients = ConcurrentHashMap.newKeySet<Socket>()
     }
     @Volatile private var running = false
+    /** Active video source: "virtual" (shell virtual screen) or "real" (owner-authorized physical screen). */
+    @Volatile private var screenSource = "virtual"
     private val engineRecovering = AtomicBoolean(false)
     // Owns admission and detachment. Never perform socket, Binder or WebRTC calls under this lock.
     private val sessionLock = Any()
@@ -153,11 +156,15 @@ class RemoteHttpServer(
         }
     }
 
-    private val h264Listener = EngineBridge.H264Listener { streamId, ptsUs, flags, data ->
-        if (!running || wsSessions.none { it.wantsH264 }) return@H264Listener
+    /**
+     * Shared H.264 fan-out for both frame sources: the shell virtual screen and the owner-authorized
+     * real screen. [fromRealScreen] selects which source is currently allowed to feed viewers.
+     */
+    private fun dispatchH264(streamId: Int, ptsUs: Long, flags: Int, data: ByteArray) {
+        if (!running || wsSessions.none { it.wantsH264 }) return
         if (!policyIsCurrent()) {
             ensurePolicyCurrentAsync()
-            return@H264Listener
+            return
         }
         val isKey = (flags and 1) != 0
         var wsPacket: ByteArray? = null
@@ -182,8 +189,50 @@ class RemoteHttpServer(
                     if (isKey && it != OutboundQueue.Offer.DROPPED) session.pictureShown = true
                 }
             }
-            if (result == OutboundQueue.Offer.RESYNC || rtcResult == OutboundQueue.Offer.RESYNC) requestKeyFrame()
+            if (result == OutboundQueue.Offer.RESYNC || rtcResult == OutboundQueue.Offer.RESYNC) requestKeyFrameFor(streamId)
             if (result == OutboundQueue.Offer.RESYNC && quality.onCongestion()) applyQuality()
+        }
+    }
+
+    private val h264Listener = EngineBridge.H264Listener { streamId, ptsUs, flags, data ->
+        // The shell engine keeps encoding the virtual screen; drop its frames while the real screen is selected.
+        if (screenSource == "real") return@H264Listener
+        dispatchH264(streamId, ptsUs, flags, data)
+    }
+
+    /** Requests a key frame from whichever source is currently on the air. */
+    private fun requestKeyFrameFor(streamId: Int) {
+        if (streamId == RealScreenCapturer.STREAM_ID) {
+            (context.applicationContext as RemoteApp).realScreenCapturer.requestKeyFrame()
+        } else {
+            requestKeyFrame()
+        }
+    }
+
+    /** Receives encoded real-screen frames from the app-process capturer and fans them out like virtual-screen frames. */
+    private val realScreenListener = object : RealScreenCapturer.PacketListener {
+        override fun onConfig(codec: String, width: Int, height: Int) {
+            if (screenSource != "real") return
+            val cfg = JSONObject()
+                .put("type", "video_config")
+                .put("streamId", RealScreenCapturer.STREAM_ID)
+                .put("codec", codec)
+                .put("width", width)
+                .put("height", height)
+                .put("displayWidth", width)
+                .put("displayHeight", height)
+                .toString()
+            wsSessions.forEach { if (it.canUseSession() && it.wantsH264) it.enqueueText(cfg) }
+        }
+
+        override fun onPacket(ptsUs: Long, flags: Int, annexB: ByteArray) {
+            if (screenSource != "real") return
+            dispatchH264(RealScreenCapturer.STREAM_ID, ptsUs, flags, annexB)
+        }
+
+        override fun onError(error: Throwable) {
+            android.util.Log.w("DDRemote", "real-screen capture failed", error)
+            workers.execute { runCatching { switchScreenSource("virtual") } }
         }
     }
 
@@ -424,6 +473,71 @@ class RemoteHttpServer(
         }.onFailure { keyFrameRequested.set(false) }
     }
 
+    // ---- real-screen source: owner-authorized MediaProjection mirroring the physical screen ----
+
+    /** Controller asked for a source. Switching to real needs a one-time system consent dialog on the phone. */
+    private fun requestScreenSource(session: WsSession, wanted: String) {
+        if (!session.canUseSession()) return
+        if (wanted == "virtual") {
+            switchScreenSource("virtual")
+            return
+        }
+        // Real screen: if not authorized yet, open the owner-facing consent Activity.
+        val capturer = (context.applicationContext as RemoteApp).realScreenCapturer
+        if (capturer.isRunning) {
+            switchScreenSource("real")
+        } else {
+            broadcastScreenModeState("awaiting_permission")
+            RealScreenPermissionActivity.launch(context, switchToReal = true)
+        }
+    }
+
+    /** Switches the active frame source and tells every controller to rebuild its decoder. */
+    private fun switchScreenSource(next: String) {
+        if (screenSource == next) {
+            broadcastScreenModeState(next)
+            return
+        }
+        if (next == "real") {
+            val capturer = (context.applicationContext as RemoteApp).realScreenCapturer
+            if (!capturer.isRunning) {
+                broadcastScreenModeState("awaiting_permission")
+                return
+            }
+        }
+        screenSource = next
+        // A different stream id forces the controller to reset its decoder for the new picture.
+        if (next == "real") {
+            (context.applicationContext as RemoteApp).realScreenCapturer.requestKeyFrame()
+        } else {
+            requestKeyFrame()
+        }
+        broadcastScreenModeState(next)
+        Log.i("DDRemote", "screen source switched to $next")
+    }
+
+    /** Called by RemoteService after the owner grants MediaProjection. */
+    fun onRealScreenReady() {
+        workers.execute { switchScreenSource("real") }
+    }
+
+    /** Called by RemoteService when consent is denied or capture fails. */
+    fun reportRealScreenError(reason: String) {
+        wsSessions.forEach { session ->
+            if (session.canUseSession()) {
+                session.enqueueText(JSONObject()
+                    .put("type", "screen_mode")
+                    .put("mode", "error")
+                    .put("reason", reason).toString())
+            }
+        }
+    }
+
+    private fun broadcastScreenModeState(mode: String) {
+        val msg = JSONObject().put("type", "screen_mode").put("mode", mode).toString()
+        wsSessions.forEach { if (it.canUseSession()) it.enqueueText(msg) }
+    }
+
     // ---- sound: playback from allowed apps in the virtual space goes to controllers that asked for it.
     private val audioSeq = java.util.concurrent.atomic.AtomicInteger()
     private val audioConfigLock = Any()
@@ -610,6 +724,7 @@ class RemoteHttpServer(
         bridge.addH264Listener(h264Listener)
         bridge.addAudioListener(audioListener)
         bridge.addStateListener(stateListener)
+        (context.applicationContext as RemoteApp).realScreenCapturer.setListener(realScreenListener)
         trust.addRevocationListener(revocationListener)
         lock.addChangeListener(lockListener)
         appPolicy.addListener(policyListener)
@@ -1333,6 +1448,12 @@ class RemoteHttpServer(
                 bitrateCap = nextCap
                 val capChanged = quality.setCap(msg.optInt("maxFps", 60))
                 if (presetChanged || capChanged || bitrateChanged) applyQuality()
+            }
+            "screen_mode" -> {
+                val wanted = msg.optString("mode")
+                if (wanted == "real" || wanted == "virtual") {
+                    runCatching { workers.execute { requestScreenSource(session, wanted) } }
+                }
             }
             "touch", "tap", "swipe", "scroll", "text", "compose", "key", "keyev" -> session.submitInput(type, msg)
             "status", "launch" -> {
@@ -2137,6 +2258,9 @@ class RemoteHttpServer(
         bridge.removeH264Listener(h264Listener)
         bridge.removeAudioListener(audioListener)
         bridge.removeStateListener(stateListener)
+        screenSource = "virtual"
+        (context.applicationContext as RemoteApp).realScreenCapturer.stop()
+        (context.applicationContext as RemoteApp).realScreenCapturer.setListener(null)
         bridge.setStreamConfig(jpeg = false, h264 = false)
         runCatching { bridge.call(JSONObject().put("op", "audio").put("enabled", false)) }
         trust.removeRevocationListener(revocationListener)
