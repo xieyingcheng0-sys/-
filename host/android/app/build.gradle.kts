@@ -13,7 +13,9 @@ android {
     ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "com.ybblab.ddremote"
-        minSdk = 33
+        // Android 12 (API 31) support: the virtual-display engine and all UI paths have
+        // SDK_INT guards for 33/34-only APIs, so lowering the install floor is safe.
+        minSdk = 31
         resourceConfigurations += listOf("en", "zh")
         targetSdk = 35
         versionCode = 8
