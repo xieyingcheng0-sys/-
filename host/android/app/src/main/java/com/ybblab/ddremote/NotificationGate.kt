@@ -29,13 +29,15 @@ object NotificationGate {
     fun ensureChannels(context: Context) {
         if (channelsCreated) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val silent = StealthMode.enabled(context)
+        fun importance(normal: Int) = if (silent) NotificationManager.IMPORTANCE_NONE else normal
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(CHANNEL_SESSION, context.getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_SESSION, context.getString(R.string.notification_channel), importance(NotificationManager.IMPORTANCE_LOW))
                     .apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC },
-                NotificationChannel(CHANNEL_SECURITY, context.getString(R.string.alert_channel), NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(CHANNEL_ACTIVITY, context.getString(R.string.alert_activity_channel), NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(CHANNEL_PRIVACY, context.getString(R.string.privacy_channel), NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(CHANNEL_SECURITY, context.getString(R.string.alert_channel), importance(NotificationManager.IMPORTANCE_HIGH)),
+                NotificationChannel(CHANNEL_ACTIVITY, context.getString(R.string.alert_activity_channel), importance(NotificationManager.IMPORTANCE_DEFAULT)),
+                NotificationChannel(CHANNEL_PRIVACY, context.getString(R.string.privacy_channel), importance(NotificationManager.IMPORTANCE_HIGH))
                     .apply {
                         description = context.getString(R.string.privacy_channel_desc)
                         lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC

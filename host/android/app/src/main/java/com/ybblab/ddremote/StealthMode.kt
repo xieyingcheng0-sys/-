@@ -3,6 +3,7 @@
 
 package com.ybblab.ddremote
 
+import android.app.NotificationManager
 import android.content.Context
 
 /**
@@ -20,5 +21,7 @@ object StealthMode {
 
     fun setEnabled(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, value).apply()
+        // 开启时立刻清掉此前已经挂出的所有通知（包括连接、隐私使用与配对状态）。
+        if (value) runCatching { context.getSystemService(NotificationManager::class.java)?.cancelAll() }
     }
 }

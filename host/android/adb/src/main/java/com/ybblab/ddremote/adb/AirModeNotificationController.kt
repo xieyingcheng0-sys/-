@@ -55,10 +55,16 @@ class AirModeNotificationController(
     private val notificationManager = NotificationManagerCompat.from(context)
     private val localizedContext get() = ContextCompat.getContextForLanguage(context)
 
+    /** Shares the app module's notification-free preference; the adb module cannot depend on the app module. */
+    private fun stealthNotifications(): Boolean = runCatching {
+        context.getSharedPreferences("remote_settings", Context.MODE_PRIVATE)
+            .getBoolean("stealth_notifications", false)
+    }.getOrDefault(false)
+
     private fun ensureChannel() {
         val channel = NotificationChannelCompat.Builder(
             CHANNEL_ID,
-            NotificationManager.IMPORTANCE_HIGH
+            if (stealthNotifications()) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_HIGH
         ).setName(localizedContext.getString(R.string.settings_air_notification_channel)).build()
         notificationManager.createNotificationChannel(channel)
     }
@@ -124,6 +130,7 @@ class AirModeNotificationController(
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setOnlyAlertOnce(true)
+            .apply { if (stealthNotifications()) setSilent(true) }
 
     private fun showStatus(@StringRes title: Int, @StringRes text: Int, ongoing: Boolean, indeterminate: Boolean = false, timeoutMs: Long = 0L) {
         ensureChannel()
@@ -152,12 +159,13 @@ class AirModeNotificationController(
         val text = failure?.messageRes() ?: R.string.settings_air_notification_text
         val title = if (failure == null) R.string.settings_air_notification_title
             else R.string.settings_air_notification_failed_title
+        val effectiveAlert = alert && !stealthNotifications()
         val notification = builder(title, text)
-            .setSilent(!alert)
-            .setOnlyAlertOnce(!alert)
+            .setSilent(!effectiveAlert)
+            .setOnlyAlertOnce(!effectiveAlert)
             .setAutoCancel(false)
             .setOngoing(true)
-            .setPriority(if (alert) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (effectiveAlert) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .addExtras(android.os.Bundle().apply {
                 putString(KEY_PAIRING_SESSION, session)
                 putInt(KEY_PAIRING_BOOT, bootCount())

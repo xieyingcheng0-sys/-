@@ -57,6 +57,8 @@ object SecurityAlerts {
             .setContentIntent(openAppIntent(context))
 
     private fun post(context: Context, id: Int, build: (NotificationManager) -> Notification) {
+        // 免通知模式：会话、连接、隐私使用与安全提醒一律不弹，日志仍照常记录。
+        if (StealthMode.enabled(context)) return
         val mgr = manager(context) ?: return
         runCatching {
             NotificationGate.ensureChannels(context)
