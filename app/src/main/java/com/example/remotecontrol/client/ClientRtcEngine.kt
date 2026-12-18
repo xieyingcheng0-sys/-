@@ -17,7 +17,7 @@ class ClientRtcEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "ClientRtcEngine"
-        private val RTC_CONFIG = RTCConfiguration(
+        private val RTC_CONFIG = PeerConnection.RTCConfiguration(
             listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
         )
     }

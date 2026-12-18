@@ -22,7 +22,7 @@ class HostRtcEngine(private val context: Context) {
         private const val TAG = "HostRtcEngine"
         private const val VIDEO_TRACK_ID = "screen_video"
         private const val DATA_CHANNEL_LABEL = "control"
-        private val RTC_CONFIG = RTCConfiguration(
+        private val RTC_CONFIG = PeerConnection.RTCConfiguration(
             listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
         )
     }
@@ -81,7 +81,9 @@ class HostRtcEngine(private val context: Context) {
             override fun onBufferedAmountChange(previousAmount: Long) {}
             override fun onStateChange() { Log.d(TAG, "DataChannel state: ${dataChannel?.state()}") }
             override fun onMessage(buffer: DataChannel.Buffer) {
-                val json = buffer.data.decodeToString()
+                val bytes = ByteArray(buffer.data.remaining())
+                buffer.data.get(bytes)
+                val json = bytes.decodeToString()
                 val cmd = InputCommand.fromJson(json)
                 if (cmd != null) InputDispatcher.dispatch(cmd)
                 else Log.w(TAG, "unknown control message: $json")

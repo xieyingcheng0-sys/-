@@ -71,7 +71,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onAction() {
-        pendingRole = if (roleGroup.checkedRadioButtonId == R.id.roleController) "controller" else "host"
+        pendingRole = if (roleGroup.checkedRadioButtonId == R.id.radioController) "controller" else "host"
         val tunnel = selectedTunnel()
 
         when (pendingRole) {
