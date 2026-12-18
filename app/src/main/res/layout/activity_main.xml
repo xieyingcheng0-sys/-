@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:gravity="center_horizontal">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="远程控制"
+        android:textSize="28sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="两端安装同一 APK，选择角色后连接"
+        android:textSize="14sp"
+        android:textColor="#666666"
+        android:layout_marginBottom="32dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="1. 选择角色"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp" />
+
+    <RadioGroup
+        android:id="@+id/roleGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/radioHost"
+        android:layout_marginBottom="24dp">
+
+        <RadioButton
+            android:id="@+id/radioHost"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="被控端（共享本机屏幕）" />
+
+        <RadioButton
+            android:id="@+id/radioController"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="主控端（控制对方手机）" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="2. 选择连接方式"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp" />
+
+    <RadioGroup
+        android:id="@+id/tunnelGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checkedButton="@+id/radioLan"
+        android:layout_marginBottom="24dp">
+
+        <RadioButton
+            android:id="@+id/radioLan"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="局域网直连（同 WiFi，最简单）" />
+
+        <RadioButton
+            android:id="@+id/radioTailcat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Tailcat（零登录临时连接，需 AAR）" />
+
+        <RadioButton
+            android:id="@+id/radioTailscale"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Tailscale 登录（稳定组网，需 AAR）" />
+    </RadioGroup>
+
+    <Button
+        android:id="@+id/actionButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="启动"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/statusText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="状态：待启动"
+        android:textSize="13sp"
+        android:textColor="#444444"
+        android:lineSpacingExtra="4dp" />
+
+</LinearLayout>

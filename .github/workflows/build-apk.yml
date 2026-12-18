@@ -1,0 +1,49 @@
+name: Build Android APK
+
+# 每次 push 代码，云端自动编译 APK；也可在网页 Actions 页面手动点 Run workflow
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 下载源码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 不依赖本地 gradle-wrapper.jar：用 Gradle 官方 Action 在云端装 Gradle
+      # AGP 8.5.x 要求 Gradle 8.7，版本必须匹配
+      - name: 安装 Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: 安装 Android SDK Platform 35
+        # ubuntu-latest 已预装 Android SDK，这里补装所需 platform/build-tools
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" || true
+
+      - name: 本地变量
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: 编译 APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-control-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
