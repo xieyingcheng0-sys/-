@@ -209,10 +209,12 @@ class RemoteHttpServer(
         }
     }
 
+    /** Most recent real-screen video config, cached so a late source switch can re-announce it. */
+    @Volatile private var realScreenConfig: JSONObject? = null
+
     /** Receives encoded real-screen frames from the app-process capturer and fans them out like virtual-screen frames. */
     private val realScreenListener = object : RealScreenCapturer.PacketListener {
         override fun onConfig(codec: String, width: Int, height: Int) {
-            if (screenSource != "real") return
             val cfg = JSONObject()
                 .put("type", "video_config")
                 .put("streamId", RealScreenCapturer.STREAM_ID)
@@ -221,8 +223,9 @@ class RemoteHttpServer(
                 .put("height", height)
                 .put("displayWidth", width)
                 .put("displayHeight", height)
-                .toString()
-            wsSessions.forEach { if (it.canUseSession() && it.wantsH264) it.enqueueText(cfg) }
+            realScreenConfig = cfg
+            if (screenSource != "real") return
+            wsSessions.forEach { if (it.canUseSession() && it.wantsH264) it.enqueueText(cfg.toString()) }
         }
 
         override fun onPacket(ptsUs: Long, flags: Int, annexB: ByteArray) {
@@ -234,6 +237,12 @@ class RemoteHttpServer(
             android.util.Log.w("DDRemote", "real-screen capture failed", error)
             workers.execute { runCatching { switchScreenSource("virtual") } }
         }
+    }
+
+    /** Re-announces the cached real-screen config so a controller can build its decoder after the switch. */
+    private fun announceRealScreenConfig() {
+        val cfg = realScreenConfig ?: return
+        wsSessions.forEach { if (it.canUseSession() && it.wantsH264) it.enqueueText(cfg.toString()) }
     }
 
     private val quality = QualityController { System.nanoTime() / 1_000_000L }
@@ -508,6 +517,7 @@ class RemoteHttpServer(
         screenSource = next
         // A different stream id forces the controller to reset its decoder for the new picture.
         if (next == "real") {
+            announceRealScreenConfig()
             (context.applicationContext as RemoteApp).realScreenCapturer.requestKeyFrame()
         } else {
             requestKeyFrame()
