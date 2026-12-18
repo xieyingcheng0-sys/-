@@ -71,3 +71,7 @@ implementation(files("libs/libtailscale.aar"))
 - 局域网信令服务器（被控端内置 HTTP/WS）尚未实现，`WebSocketSignaling` 已写好但需要被控端起一个 WS 服务
 - Tailcat/Tailscale 需要 gomobile 编译 AAR，这一步较重（Go+NDK）
 - 控制注入依赖无障碍服务，需用户手动在系统设置开启（Android 安全限制，无法绕过）
+
+## 编译状态
+
+CI: GitHub Actions (build-apk.yml) — push 后自动编译。
