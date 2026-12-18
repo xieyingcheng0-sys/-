@@ -57,6 +57,9 @@ object NotificationGate {
             importance(CHANNEL_PRIVACY) != NotificationManager.IMPORTANCE_NONE
     }
 
+    /** True when the owner can see the session, or has explicitly chosen the notification-free mode. */
+    fun readyOrStealth(context: Context): Boolean = StealthMode.enabled(context) || ready(context)
+
     /** Whether asking for the runtime permission would help; otherwise the owner has to use the settings page. */
     fun needsPermission(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

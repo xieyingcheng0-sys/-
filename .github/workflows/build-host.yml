@@ -31,6 +31,12 @@ jobs:
             "ndk;28.2.13676358" "cmake;3.22.1"
           echo "sdk.dir=$ANDROID_HOME" > host/android/local.properties
 
+      - name: 安装 Go（编译 Tailscale 助手）
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: host/android/tsnet/go.mod
+          cache-dependency-path: host/android/tsnet/go.sum
+
       - name: 生成正式签名密钥
         run: |
           keytool -genkeypair -v \
@@ -38,6 +44,12 @@ jobs:
             -alias remotecontrol -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass remotecontrol123 -keypass remotecontrol123 \
             -dname "CN=DDHost, OU=Personal, O=Personal, L=CN, ST=CN, C=CN"
+
+      - name: 编译 libtsnet.so（Tailscale 账号登录 / Tailcat 免登录）
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          sh scripts/build-tsnet.sh
+          find host/android/app/src/main/jniLibs -name 'libtsnet.so' -exec ls -l {} \;
 
       - name: 编译 Host release APK
         env:

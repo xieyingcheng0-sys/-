@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -48,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ybblab.ddremote.NotificationGate
+import com.ybblab.ddremote.StealthMode
 import com.ybblab.ddremote.R
 import com.ybblab.ddremote.RemoteApp
 import com.ybblab.ddremote.RemoteService
@@ -482,12 +484,15 @@ private fun TailnetQrLink(loginUrl: String) {
 @Composable
 fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
     val context = LocalContext.current
-    var ready by remember { mutableStateOf(NotificationGate.ready(context)) }
+    var ready by remember { mutableStateOf(StealthMode.enabled(context) || NotificationGate.ready(context)) }
+    var stealth by rememberSaveable { mutableStateOf(StealthMode.enabled(context)) }
     var asked by rememberSaveable { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ready = NotificationGate.ready(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        ready = StealthMode.enabled(context) || NotificationGate.ready(context)
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         asked = true
-        ready = NotificationGate.ready(context)
+        ready = StealthMode.enabled(context) || NotificationGate.ready(context)
     }
     SetupScaffold(
         onBack = onBack,
@@ -530,6 +535,22 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
                         Text(stringResource(R.string.ui_stop_remote), fontSize = 12.sp,
                             fontWeight = FontWeight.Medium, color = Ink.primary, modifier = Modifier.padding(top = 6.dp))
                     }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Card(contentPadding = PaddingValues(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("免通知模式", fontSize = SETUP_LABEL_SIZE,
+                            fontWeight = FontWeight.Medium, color = Ink.primary)
+                        Text("开启后撤销前台常驻通知，服务与连接继续运行；仅用于自有或已获授权的设备。",
+                            fontSize = 12.sp, color = Ink.secondary)
+                    }
+                    Switch(checked = stealth, onCheckedChange = {
+                        stealth = it
+                        StealthMode.setEnabled(context, it)
+                        ready = it || NotificationGate.ready(context)
+                    })
                 }
             }
             if (!ready) SetupFooter(stringResource(R.string.ui_setup_notifications_requirement))

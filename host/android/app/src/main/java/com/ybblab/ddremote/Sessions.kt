@@ -116,7 +116,7 @@ class Sessions(private val app: RemoteApp) {
      */
     fun keepOn() {
         if (!app.setupDone || !app.lock.isSet.value || !_enabled.value || _starting.value) return
-        if (!NotificationGate.ready(app)) {
+        if (!NotificationGate.readyOrStealth(app)) {
             // Remote never runs where the phone could not show it; RemoteService stops a running one.
             _problem.value = StartProblem.NOTIFICATIONS
             return
@@ -159,7 +159,7 @@ class Sessions(private val app: RemoteApp) {
     /** Starts the engine when it is not running, then the session. Null when it went ahead. */
     suspend fun start(): StartProblem? {
         if (!app.lock.isSet.value || !_enabled.value || _starting.value || RemoteService.state == RemoteService.State.RUNNING) return null
-        if (!NotificationGate.ready(app)) {
+        if (!NotificationGate.readyOrStealth(app)) {
             _problem.value = StartProblem.NOTIFICATIONS
             return StartProblem.NOTIFICATIONS
         }

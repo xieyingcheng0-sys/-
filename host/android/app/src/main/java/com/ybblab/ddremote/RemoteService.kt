@@ -149,6 +149,12 @@ class RemoteService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
+        // 免通知模式：拿到前台资格后立刻撤销常驻通知，服务、引擎与隧道继续运行。
+        if (StealthMode.enabled(this)) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        }
+        KeepWatchdog.schedule(this)
+        executor.execute { AutoGrant.apply(this) }
         armStandby()
         state = State.STARTING
         if (recovery == null || recovery?.isCancelled == true || recovery?.isDone == true) {
@@ -159,7 +165,7 @@ class RemoteService : Service() {
 
     private fun keepSessionRunning() {
         if (destroyed || intentionalStop) return
-        if (!NotificationGate.ready(this)) {
+        if (!NotificationGate.readyOrStealth(this)) {
             mainHandler.post { if (!destroyed && !intentionalStop) stopSession(reason = STOP_REASON_NOTIFICATIONS) }
             return
         }
@@ -316,6 +322,7 @@ class RemoteService : Service() {
             recovery?.cancel(false)
             engineScope.cancel()
             releaseStandby()
+            KeepWatchdog.cancel(this)
             prefs.edit().putBoolean("active", false).apply()
         } finally {
             stopSelf()
@@ -346,7 +353,7 @@ class RemoteService : Service() {
     }
 
     private fun updateNotification() {
-        if (destroyed || intentionalStop) return
+        if (destroyed || intentionalStop || StealthMode.enabled(this)) return
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
@@ -477,6 +484,12 @@ class RemoteService : Service() {
                 .onFailure { android.util.Log.w("DDRemote", "Could not finish the sensitive-use log", it) }
         }
         super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 界面被从最近任务划掉：服务与隧道保持运行，之后由看门狗做一次健康自检。
+        if (!destroyed && !intentionalStop) KeepWatchdog.schedule(this)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
