@@ -32,6 +32,9 @@
       waitingFrame: '正在连接虚拟屏幕…', screenReady: '虚拟屏幕',
       openApp: '打开应用', openHelp: '从允许的应用中选择一个，在虚拟屏幕上打开。', apps: '应用', open: '打开应用', controls: '文字',
       back: '返回', home: '桌面', recents: '多任务', fullscreen: '全屏', keyboard: '键盘', screenInput: '投屏输入',
+      viewModeControl: '当前：可控制（点此切换为仅查看）', viewModeViewOnly: '当前：仅查看（点此切换为可控制）',
+      modeTitle: '选择操作模式', modeDesc: '连接已建立。选择只看画面，或允许在画面上点击和输入；之后可在工具栏随时切换。',
+      modeView: '仅查看', modeControl: '远程控制', viewOnlyBadge: '仅查看模式', viewOnlyHint: '当前为仅查看模式，切换为“远程控制”后才能操作。',
       tasks: '任务管理', done: '关闭面板', tasksLoading: '正在读取虚拟屏幕的任务…', tasksEmpty: '虚拟屏幕没有打开的应用。',
       tasksFailed: '暂时无法读取任务。', taskClose: '关闭', taskCloseLabel: n => `关闭 ${n}`, taskOpenLabel: n => `切换到 ${n}`, taskOpenFailed: '没能切换到这个应用，请重试。', taskCloseFailed: '应用没能关闭，请重试。',
       tasksClear: '清理全部', tasksClearing: '正在清理应用…', tasksClearFailed: '部分应用未能关闭，可以重试。',
@@ -126,6 +129,9 @@
       waitingFrame: 'Connecting to virtual screen…', screenReady: 'Virtual screen',
       openApp: 'Open an app', openHelp: 'Choose an allowed app to open on the virtual screen.', apps: 'Apps', open: 'Open app', controls: 'Text',
       back: 'Back', home: 'Home', recents: 'Recents', fullscreen: 'Full', keyboard: 'Keyboard', screenInput: 'Remote screen input',
+      viewModeControl: 'Mode: Control (tap for view-only)', viewModeViewOnly: 'Mode: View only (tap to control)',
+      modeTitle: 'Choose a mode', modeDesc: 'Connected. Watch the screen only, or allow tapping and typing on it. You can switch any time from the toolbar.',
+      modeView: 'View only', modeControl: 'Control', viewOnlyBadge: 'View only', viewOnlyHint: 'View-only mode is on. Switch to Control to interact.',
       tasks: 'Task manager', done: 'Close panel', tasksLoading: 'Loading virtual screen tasks…', tasksEmpty: 'No apps are open on the virtual screen.',
       tasksFailed: 'Could not load tasks.', taskClose: 'Close', taskCloseLabel: n => `Close ${n}`, taskOpenLabel: n => `Switch to ${n}`, taskOpenFailed: 'Could not switch to this app. Try again.', taskCloseFailed: 'Could not close the app. Try again.',
       tasksClear: 'Clear all', tasksClearing: 'Closing apps…', tasksClearFailed: 'Some apps could not be closed. Try again.',
@@ -222,6 +228,9 @@
     return resolveLang(langPref) === 'zh-CN' ? `${name}（${model}）` : `${name} (${model})`;
   }
   let words = DICTS[resolveLang(langPref)];
+  // 仅查看模式：只接收画面与声音，不向被控端发送任何输入；连接后可在工具栏随时切换。
+  let viewOnly = false;
+  try { viewOnly = localStorage.getItem('dd-remote-view-only') === '1'; } catch (_) {}
   let tailnetRoutes = { accountless: words.routeAccountless, lan: words.routeLocal, direct: words.routeDirect, derp: words.routeDerp, peerRelay: words.routePeerRelay };
   let appVersion = '';
 
@@ -250,6 +259,8 @@
   function maybeShowDeskIntro() {
     const panel = $('desk-intro');
     if (deskIntroOff || deskIntroShown || !panel) return;
+    const mode = $('mode-dialog');
+    if (mode && !mode.hidden) return; // wait until the view/control choice is made
     if (stopped || workspace.hidden === true || screenLocked || drawer.hidden === false || tasksSheet.hidden === false) return;
     deskIntroShown = true;
     panel.hidden = false;
@@ -390,6 +401,7 @@
     updateMenuSummaries();
   }
   function chooseWallpaper(id) {
+    if (viewOnly) { showNote(words.viewOnlyHint); return; }
     setWallpaperChoice(id);
     if (inputChannel()) out.send(JSON.stringify({ type: 'wallpaper', id }));
   }
@@ -1211,6 +1223,7 @@
   }
 
   function sendWsOrRest(wsPayload, restPath, restBody) {
+    if (viewOnly) return;
     if (engineRecovering) return;
     const message = JSON.stringify(wsPayload);
     const channel = inputChannel();
@@ -2298,6 +2311,7 @@
     lockPanel.hidden = true;
     workspace.hidden = false;
     leakBanner.hidden = true;
+    showModeDialog();
     state(words.connecting);
     linkKind = null;
     setLink('connecting');
@@ -2395,7 +2409,7 @@
   }
 
   function sendTouch(action, idx, time) {
-    if (screenLocked) return;
+    if (viewOnly || screenLocked) return;
     if (action === 0 || !isChannelOpen(gestureChannel)) gestureChannel = inputChannel();
     if (!gestureChannel) return;
     const pts = [...fingers.values()].map(f => ({ id: f.slot, x: f.x, y: f.y }));
@@ -2439,6 +2453,7 @@
   });
 
   screen.addEventListener('pointerdown', e => {
+    if (viewOnly) return;
     if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('#link')) return;
     e.preventDefault();
     if (fingers.size === 0) {
@@ -2575,6 +2590,7 @@
 
   screen.addEventListener('wheel', e => {
     e.preventDefault();
+    if (viewOnly) return;
     const p = point(e);
     if (e.ctrlKey && inputChannel()) { pinchStep(e, p); return; }
     const unit = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 8 : 1 / 40;
@@ -2659,8 +2675,44 @@
     if (keyboardInset !== null) tellHost({ type: 'remote_keyboard', active: true, show: true });
   }
 
+  // ---- view-only mode: the toolbar toggle and the mode dialog shown when entering a session ----
+  function updateViewModeUi() {
+    const btn = $('view-mode'), badgeEl = $('view-only-badge');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(viewOnly));
+    const tip = viewOnly ? 'viewModeViewOnly' : 'viewModeControl';
+    btn.dataset.tip = tip;
+    const label = words[tip];
+    if (typeof label === 'string') { btn.dataset.label = label; btn.setAttribute('aria-label', label); }
+    if (badgeEl) badgeEl.hidden = !viewOnly;
+    workspace.classList.toggle('view-only', viewOnly);
+  }
+  function setViewOnly(on, persist = true) {
+    viewOnly = !!on;
+    if (viewOnly) {
+      try { cancelActivePointers(); } catch (_) {}
+      try { imeInput.blur(); } catch (_) {}
+      try { sendCompose(''); } catch (_) {}
+      try { if (keyboardInset !== null) tellHost({ type: 'remote_keyboard', active: false }); } catch (_) {}
+    }
+    updateViewModeUi();
+    if (persist) try { localStorage.setItem('dd-remote-view-only', viewOnly ? '1' : '0'); } catch (_) {}
+  }
+  function showModeDialog() { const d = $('mode-dialog'); if (d) d.hidden = false; }
+  function hideModeDialog() {
+    const d = $('mode-dialog');
+    if (!d || d.hidden) return;
+    d.hidden = true;
+    try { maybeShowDeskIntro(); } catch (_) {}
+  }
+  $('view-mode')?.addEventListener('click', () => setViewOnly(!viewOnly));
+  $('mode-view')?.addEventListener('click', () => { setViewOnly(true); hideModeDialog(); });
+  $('mode-control')?.addEventListener('click', () => { setViewOnly(false); hideModeDialog(); });
+  updateViewModeUi();
+
   keyboard.addEventListener('pointerdown', e => e.preventDefault());
   keyboard.addEventListener('click', () => {
+    if (viewOnly) { showNote(words.viewOnlyHint); return; }
     if (nativeKeyboard) { tellHost({ type: 'native_keyboard', show: !nativeKeyboardShown }); return; }
     const active = document.activeElement === imeInput;
     if (keyboardInset === null ? active : workspace.classList.contains('ime-visible')) {
@@ -2703,7 +2755,7 @@
   }
 
   function sendKeyEv(code, down, meta, repeat, channel = inputChannel()) {
-    if (screenLocked) return;
+    if (viewOnly || screenLocked) return;
     out.send(JSON.stringify({ type: 'keyev', key: code, down, meta, repeat: repeat || 0 }), isChannelOpen(channel) ? channel : inputChannel());
   }
 
@@ -2725,6 +2777,7 @@
   // Only when the phone cannot show it does this page show it beside the cursor instead.
   let hostComposes = true, composeText = '', remoteComposition = false;
   function sendCompose(text) {
+    if (viewOnly) return;
     composeText = text.slice(0, TEXT_PART).replace(/[\uD800-\uDBFF]$/u, '');
     const message = JSON.stringify({ type: 'compose', text: composeText });
     if (!composeText) {
@@ -2766,6 +2819,7 @@
   // with the system's own input methods; this page gets the finished text, the text being composed, and the keys.
   let nativeKeyboard = false, nativeKeyboardShown = false;
   function onNativeInput(m) {
+    if (viewOnly) return;
     if (typeof m.shown === 'boolean') {
       nativeKeyboardShown = m.shown;
       keyboard.setAttribute('aria-pressed', String(m.shown));
@@ -3280,6 +3334,7 @@
     }
   });
   $('wallpaper-remove')?.addEventListener('click', () => {
+    if (viewOnly) { showNote(words.viewOnlyHint); return; }
     if (!customWallpapers.includes(currentWallpaper) || !inputChannel()) return;
     out.send(JSON.stringify({ type: 'wallpaper_remove', id: currentWallpaper }));
   });
@@ -3383,6 +3438,7 @@
     button.textContent = words.taskClose;
     button.setAttribute('aria-label', words.taskCloseLabel(task.name));
     async function closeTask() {
+      if (viewOnly) { showNote(words.viewOnlyHint); return; }
       if (button.disabled || clearingTasks) return;
       const request = taskRequest;
       button.disabled = true;
@@ -3410,6 +3466,7 @@
     }
     button.addEventListener('click', closeTask);
     async function openTask() {
+      if (viewOnly) { showNote(words.viewOnlyHint); return; }
       if (clearingTasks || button.disabled) return;
       closeTasks();
       try {
@@ -3499,6 +3556,7 @@
   // Clear all works like a phone's recents screen: the panel closes at once and the apps close behind it.
   // Only a failure brings a note back.
   clearTasksButton.addEventListener('click', async () => {
+    if (viewOnly) { showNote(words.viewOnlyHint); return; }
     if (clearTasksButton.disabled) return;
     clearingTasks = true;
     updateClearTasks();
@@ -3949,6 +4007,7 @@
   });
 
   function launchFromHome(app, button) {
+    if (viewOnly) { showNote(words.viewOnlyHint); return; }
     if (homeLaunch) return;
     const id = ++homeLaunchId;
     if (!out.send(JSON.stringify({ type: 'launch', component: app.component, requestId: id }))) {

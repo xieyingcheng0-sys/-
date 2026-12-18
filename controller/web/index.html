@@ -66,6 +66,7 @@
         <div id="session-edge-bottom" class="session-edge bottom"></div>
         <div id="session-wallpaper" class="session-wallpaper wp-cobalt"></div>
       </div>
+      <div id="view-only-badge" class="view-only-badge" hidden data-i18n="viewOnlyBadge">View only</div>
       <div class="stage">
         <div id="screen" class="screen" tabindex="0" aria-label="Android screen" data-aria="screenReady">
           <canvas id="video-canvas" hidden></canvas>
@@ -114,6 +115,9 @@
             <span id="nav-rtt" class="nav-rtt"></span>
           </button>
           <div class="nav-tools" role="group">
+            <button id="view-mode" class="tool" type="button" data-tip="viewModeControl" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+            </button>
             <button id="keyboard" class="tool" type="button" data-tip="keyboard" aria-pressed="false">
               <svg viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7.5 10.5h.01M10.5 10.5h.01M13.5 10.5h.01M16.5 10.5h.01M8.5 14h7"/></svg>
             </button>
@@ -165,6 +169,16 @@
           <div class="desk-intro-actions">
             <button id="desk-intro-never" class="btn secondary" type="button" data-i18n="deskIntroNever">Don't show again</button>
             <button id="desk-intro-ok" class="btn primary" type="button" data-i18n="deskIntroOk">Get started</button>
+          </div>
+        </div>
+      </div>
+      <div id="mode-dialog" class="desk-intro" hidden>
+        <div class="desk-intro-card" role="dialog" aria-modal="true" aria-labelledby="mode-dialog-title">
+          <h2 id="mode-dialog-title" class="desk-intro-title" data-i18n="modeTitle">Choose a mode</h2>
+          <p class="confirm-body" data-i18n="modeDesc">Connected. Watch the screen only, or allow tapping and typing on it. You can switch any time from the toolbar.</p>
+          <div class="desk-intro-actions">
+            <button id="mode-view" class="btn secondary" type="button" data-i18n="modeView">View only</button>
+            <button id="mode-control" class="btn primary" type="button" data-i18n="modeControl">Control</button>
           </div>
         </div>
       </div>
