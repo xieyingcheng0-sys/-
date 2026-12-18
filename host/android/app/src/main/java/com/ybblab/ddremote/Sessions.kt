@@ -217,14 +217,29 @@ class Sessions(private val app: RemoteApp) {
         app.scope.launch(Dispatchers.IO) { RemoteService.disconnect(sessionId); poll() }
     }
 
-    internal suspend fun launchEngine(): Boolean = app.bridge.ready() ||
-        runAsShell(
+    internal suspend fun launchEngine(): Boolean {
+        val ready = app.bridge.ready() || runAsShell(
             EngineLaunch.startCommand(
                 app.applicationInfo.sourceDir,
                 app.applicationInfo.uid,
                 requireDevSettings = app.access.method.value != AccessMethod.ROOT && app.access.method.value != AccessMethod.SHIZUKU,
             )
         )
+        // Once the shell works, keep a detached supervisor alive: it re-launches the service even when
+        // Android has reclaimed this app process altogether.
+        if (ready) ensureDaemon()
+        return ready
+    }
+
+    /** Starts the shell-identity daemon if it is not running; throttled so frequent engine retries stay cheap. */
+    internal suspend fun ensureDaemon() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastDaemonEnsureAt < DAEMON_RECHECK_MS) return
+        // Only a successful attempt starts the throttle, so a shell that is not ready yet is retried.
+        if (runAsShell(DaemonLaunch.startCommand(app.applicationInfo.sourceDir, app.packageName))) {
+            lastDaemonEnsureAt = now
+        }
+    }
 
     /** Runs [command] as the shell through the chosen way; false when that way is not ready. */
     private suspend fun runAsShell(command: String): Boolean = withContext(Dispatchers.IO) {
@@ -272,9 +287,12 @@ class Sessions(private val app: RemoteApp) {
         runCatching { TlsIdentity.shortKeyCode(TlsIdentity.publicKeySha256(app)) }.getOrDefault("")
     }
 
+    @Volatile private var lastDaemonEnsureAt = 0L
+
     private companion object {
         const val KEY_USER_ENABLED = "user_enabled"
         const val REOFFER_MS = 5_000L
         const val RETRY_MS = 10_000L
+        const val DAEMON_RECHECK_MS = 300_000L
     }
 }

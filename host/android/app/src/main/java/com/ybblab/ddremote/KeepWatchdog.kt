@@ -26,6 +26,9 @@ class KeepWatchdog : BroadcastReceiver() {
                     app,
                     Intent(app, RemoteService::class.java).setAction(RemoteService.ACTION_START),
                 )
+            }.onFailure {
+                // 仍被后台启动限制挡住时交给 shell 常驻守护进程：它以 am 从 shell 身份拉起，不受该限制。
+                android.util.Log.w("DDRemote", "watchdog FGS start blocked; shell daemon recovers", it)
             }
         }
         schedule(app)
@@ -45,13 +48,15 @@ class KeepWatchdog : BroadcastReceiver() {
 
         fun schedule(context: Context) {
             val alarm = context.getSystemService(AlarmManager::class.java) ?: return
-            runCatching {
-                alarm.setAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + INTERVAL_MS,
-                    pending(context),
-                )
-            }
+            val at = SystemClock.elapsedRealtime() + INTERVAL_MS
+            val p = pending(context)
+            // 精确闹钟在 Doze 下不会被推迟到维护窗口；而且「精确 alarm 的 BroadcastReceiver 里启动 FGS」
+            // 是 Android 12+ 后台启动前台服务限制的官方豁免路径，避免 ForegroundServiceStartNotAllowedException。
+            val exact = runCatching {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p)
+                true
+            }.getOrDefault(false)
+            if (!exact) runCatching { alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p) }
         }
 
         fun cancel(context: Context) {

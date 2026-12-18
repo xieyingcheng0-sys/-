@@ -33,8 +33,19 @@ object NotificationGate {
         fun importance(normal: Int) = if (silent) NotificationManager.IMPORTANCE_NONE else normal
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(CHANNEL_SESSION, context.getString(R.string.notification_channel), importance(NotificationManager.IMPORTANCE_LOW))
-                    .apply { lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC },
+                // 会话渠道在免通知模式下仍保持 IMPORTANCE_LOW（不是 NONE）：前台服务必须挂一条通知，
+                // LOW 不会横幅/响铃/占状态栏，只安静地折叠在通知栏底部；其余告警渠道一律 NONE。
+                NotificationChannel(CHANNEL_SESSION, context.getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW)
+                    .apply {
+                        lockscreenVisibility = if (silent) android.app.Notification.VISIBILITY_SECRET
+                            else android.app.Notification.VISIBILITY_PUBLIC
+                        if (silent) {
+                            setSound(null, null)
+                            enableVibration(false)
+                            setShowBadge(false)
+                            setBypassDnd(false)
+                        }
+                    },
                 NotificationChannel(CHANNEL_SECURITY, context.getString(R.string.alert_channel), importance(NotificationManager.IMPORTANCE_HIGH)),
                 NotificationChannel(CHANNEL_ACTIVITY, context.getString(R.string.alert_activity_channel), importance(NotificationManager.IMPORTANCE_DEFAULT)),
                 NotificationChannel(CHANNEL_PRIVACY, context.getString(R.string.privacy_channel), importance(NotificationManager.IMPORTANCE_HIGH))

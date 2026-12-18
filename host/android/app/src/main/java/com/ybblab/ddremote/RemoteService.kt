@@ -149,10 +149,8 @@ class RemoteService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification())
         }
-        // 免通知模式：拿到前台资格后立刻撤销常驻通知，服务、引擎与隧道继续运行。
-        if (StealthMode.enabled(this)) {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        }
+        // 免通知模式不撤销前台通知：撤销会把进程从「前台服务」降为普通后台，息屏/Doze 下最先被回收。
+        // 改为保留 startForeground 的进程优先级，只把通知本身做成静默折叠（见 notification()）。
         KeepWatchdog.schedule(this)
         executor.execute { AutoGrant.apply(this) }
         armStandby()
@@ -353,7 +351,9 @@ class RemoteService : Service() {
     }
 
     private fun updateNotification() {
-        if (destroyed || intentionalStop || StealthMode.enabled(this)) return
+        if (destroyed || intentionalStop) return
+        // 免通知模式下也要重新挂上（静默的）会话通知：Android 14 允许划掉它，划掉后前台服务
+        // 需要一条通知维持可见性，否则部分 ROM 会补一条显眼的「应用正在后台运行」。
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
@@ -431,6 +431,9 @@ class RemoteService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(if (controllers.isNotEmpty()) R.string.notification_public_connected else R.string.notification_waiting))
             .build()
+        // 免通知模式：通知保留（前台服务必须有一条），但静默、无角标、锁屏不显示、折叠到静默分组，
+        // 不横幅、不响铃、不占状态栏；进程仍享有前台服务优先级。
+        val silent = StealthMode.enabled(this)
         return NotificationCompat.Builder(this, NotificationGate.CHANNEL_SESSION)
             .setSmallIcon(R.drawable.ic_mark)
             .setContentTitle(getString(R.string.notification_title))
@@ -444,6 +447,16 @@ class RemoteService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(silent)
+            .setPriority(if (silent) NotificationCompat.PRIORITY_MIN else NotificationCompat.PRIORITY_LOW)
+            .setVisibility(if (silent) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PUBLIC)
+            .apply {
+                if (silent) {
+                    setGroup("silent_session")
+                    setGroupSummary(false)
+                    setShowBadge(false)
+                }
+            }
             .build()
     }
 

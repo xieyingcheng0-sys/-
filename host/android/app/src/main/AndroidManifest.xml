@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Android 13+ 自动授予，让保活自检用精确闹钟在 Doze 下也能准时触发 -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
