@@ -543,7 +543,7 @@ fun NotificationSetupScreen(onBack: () -> Unit, onNext: () -> Unit) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("免通知模式", fontSize = SETUP_LABEL_SIZE,
                             fontWeight = FontWeight.Medium, color = Ink.primary)
-                        Text("开启后撤销前台常驻通知，服务与连接继续运行；仅用于自有或已获授权的设备。",
+                        Text("开启后通知静默折叠、不弹出不响铃；保留前台服务优先级以免久置被系统杀掉，另有后台守护进程兜底。仅用于自有或已获授权的设备。",
                             fontSize = 12.sp, color = Ink.secondary)
                     }
                     Switch(checked = stealth, onCheckedChange = {
