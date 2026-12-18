@@ -5,6 +5,7 @@ import org.json.JSONObject
 /**
  * 控制指令模型：主控端序列化成 JSON 经 DataChannel 发送，被控端解析后注入。
  * 字段设计参考魅影的 MediaInputV4Wire（kind/down/x/y/sequence），但用 JSON 更易调试。
+ * 坐标一律为归一化 0..1，由被控端按屏幕物理像素换算。
  */
 sealed class InputCommand {
 

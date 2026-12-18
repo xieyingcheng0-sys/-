@@ -5,73 +5,65 @@
 ## 架构
 
 ```
-应用层   前台服务+通知 · MediaProjection 录屏 · 无障碍 dispatchGesture 注入
+应用层   前台服务+通知 · MediaProjection 录屏 · 无线调试/Shizuku shell 注入
 传输层   Google WebRTC (PeerConnection + DataChannel)
+信令层   LAN TCP 信令（被控端 Server / 主控端 Client）
 网络层   Tunnel 接口 → LanTunnel / TailcatTunnel / TailscaleTunnel（可切换）
 ```
 
-代码全部自己实现，仅依赖开源库（WebRTC BSD、OkHttp Apache-2.0、Tailscale/Tailcat BSD-3）。**没有复制任何魅影 APK 的代码**，只参考了架构思路（如被控端发起 offer、DataChannel 传控制指令）。
+代码全部自己实现，仅依赖开源库（WebRTC BSD、OkHttp Apache-2.0、Shizuku-API MIT、Tailscale/Tailcat BSD-3）。**没有复制任何魅影或 DD-Remote APK 的代码**，只参考了架构思路。
+
+### 控制注入：无线调试，不用无障碍
+
+早期版本用无障碍 `dispatchGesture` 注入，既被 Google Play 保护机制的「侧载敏感权限扫描」硬屏蔽，又受 Android 13+「受限设置」限制，用户必须手动进设置开启。
+
+现在改为与 DD-Remote 相同的权限通道：
+
+```
+开发者选项 → 无线调试 → 配对(Shizuku) → shell(uid 2000) 进程 → input tap/swipe/keyevent
+```
+
+- Manifest 中**不再声明** `BIND_ACCESSIBILITY_SERVICE`，也没有无障碍服务组件，因此不会触发 Play Protect 的敏感权限拦截。
+- `IShellService.aidl` + `ShellService` 由 Shizuku 以 shell 权限拉起；`ShellInputInjector` 把归一化坐标换算成屏幕像素后执行 `input` 命令。
+- 用户不需要在设置里开启无障碍，也不需要处理「允许受限设置」。
+- 依赖 `dev.rikka.shizuku:api` 与 `dev.rikka.shizuku:provider`，Manifest 里声明 `rikka.shizuku.ShizukuProvider`。
 
 ## 当前进度
 
 | 模块 | 状态 |
 |---|---|
 | 工程骨架 + 角色切换 UI | 完成 |
-| 前台服务 + 通知 + 录屏 | 完成 |
-| 无障碍控制注入 + 指令模型 | 完成 |
-| WebRTC 被控端/主控端引擎 | 完成（SDP/ICE/DataChannel 骨架） |
-| WebSocket 信令 | 完成 |
-| 局域网直连 | 完成（Tunnel 实现，信令服务待接） |
+| 前台服务 + 通知 + 录屏 | 完成（ScreenCapturerAndroid 接入 MediaProjection） |
+| 无线调试 shell 控制注入 | 完成（Shizuku UserService + input 命令） |
+| WebRTC 被控端/主控端引擎 | 完成（SDP/ICE/DataChannel） |
+| LAN TCP 信令 | 完成 |
 | Tailcat / Tailscale 隧道 | 接口骨架，待 AAR 集成（阶段5） |
-| 屏幕帧真正喂给 WebRTC | 待阶段3（当前是占位轨） |
-| 端到端编译验证 | 待工具链安装 |
+| 云端构建（GitHub Actions） | 完成，产出正式签名 release APK |
 
 ## 构建步骤
 
-### 1. 安装工具链
+已在 `.github/workflows/build-apk.yml` 配置云端编译，push 到 main 即自动产出：
+- `remote-control-release-apk`（正式签名，可安装）
+- `remote-control-debug-apk`（调试用）
 
-- JDK 17（推荐 Android Studio 自带，或 `winget install Microsoft.OpenJDK.17`）
-- Android SDK Platform 35 + Build Tools（Android Studio SDK Manager 勾选）
-- Go 1.23+（仅 Tailcat/Tailscale 需要）
-
-### 2. 编译（不含 Tailscale/Tailcat）
+本地编译需要 JDK 17 + Android SDK Platform 35 + Gradle 8.7：
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
-
-产物：`app/build/outputs/apk/debug/app-debug.apk`
-
-### 3. 编译含 Tailscale 隧道
-
-需要先把 Go 代码编译成 AAR：
-
-```bash
-# 参考 ssh-with-tailscale / DSHgo 项目的 generate_aar.sh
-# 产物放入 app/libs/libtailscale.aar
-```
-
-然后取消 `app/build.gradle.kts` 中这行的注释：
-```kotlin
-implementation(files("libs/libtailscale.aar"))
-```
-
-`TailscaleTunnel.kt` 里 `aarAvailable` 检测会自动识别。
 
 ## 安装后使用
 
-1. 手机 A 选"被控端"→ 授权屏幕录制 → 系统设置里开启本 App 的无障碍服务
-2. 记下手机 A 的局域网 IP（WiFi 设置里看）
-3. 手机 B 选"主控端"→ 输入 `手机A的IP:端口` → 连接
-4. 两端需在同一 WiFi
+1. 被控端装 **Shizuku**，打开「通过无线调试启动」并按提示输入配对码（只需一次）
+2. 被控端打开本应用 → 点「检查/授权无线调试」→ 在弹窗中允许
+3. 被控端选「被控端（共享本机屏幕）」→ 启动 → 同意录屏
+4. 记下状态栏显示的 `IP:端口`
+5. 主控端选「主控端」→ 输入该地址 → 连接，即可看到画面并点击/滑动
+
+两端需在同一 WiFi（当前 LAN 隧道）。
 
 ## 已知限制
 
-- 当前屏幕视频轨是占位（黑屏），阶段3需把 MediaProjection 的帧接入 WebRTC VideoCapturer
-- 局域网信令服务器（被控端内置 HTTP/WS）尚未实现，`WebSocketSignaling` 已写好但需要被控端起一个 WS 服务
-- Tailcat/Tailscale 需要 gomobile 编译 AAR，这一步较重（Go+NDK）
-- 控制注入依赖无障碍服务，需用户手动在系统设置开启（Android 安全限制，无法绕过）
-
-## 编译状态
-
-CI: GitHub Actions (build-apk.yml) — push 后自动编译。
+- Tailcat/Tailscale 需要 gomobile 编译 AAR（Go+NDK），当前仅有接口骨架
+- 高频拖拽通过 `input swipe` 执行，已做「只保留最新指令」节流，延迟略高于无障碍 dispatchGesture；后续可换成 shell 进程内 `InputManager.injectInputEvent`
+- 无线调试在部分 ROM 重启后会关闭，需重新在 Shizuku 里启动一次

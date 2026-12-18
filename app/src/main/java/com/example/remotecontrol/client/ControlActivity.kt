@@ -31,6 +31,8 @@ class ControlActivity : AppCompatActivity() {
     private lateinit var engine: ClientRtcEngine
     private var signaling: LanSignalingClient? = null
     private var tunnelKind = TunnelKind.LAN
+    private var lastX = 0f
+    private var lastY = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,19 +87,20 @@ class ControlActivity : AppCompatActivity() {
         )
     }
 
+    /** 发送归一化坐标(0..1)，由被控端按自身屏幕尺寸换算，避免两端分辨率不同导致点偏 */
     private fun setupTouchControl() {
         renderer.setOnTouchListener { _, event ->
+            val nx = (event.x / renderer.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val ny = (event.y / renderer.height.coerceAtLeast(1)).coerceIn(0f, 1f)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    engine.sendCommand(InputCommand.Touch(event.x, event.y))
+                    lastX = nx; lastY = ny
+                    engine.sendCommand(InputCommand.Touch(nx, ny))
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    engine.sendCommand(
-                        InputCommand.Swipe(
-                            event.x, event.y, event.x, event.y, durationMs = 16
-                        )
-                    )
+                    engine.sendCommand(InputCommand.Swipe(lastX, lastY, nx, ny, durationMs = 60))
+                    lastX = nx; lastY = ny
                     true
                 }
                 else -> false

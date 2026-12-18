@@ -50,6 +50,8 @@ android {
     }
     buildFeatures {
         viewBinding = true
+        // AGP 8.x 默认不编译 AIDL，Shizuku 的 shell 服务需要
+        aidl = true
     }
 }
 
@@ -63,6 +65,11 @@ dependencies {
 
     // WebRTC (Google official AAR)
     implementation("org.webrtc:google-webrtc:1.0.32006")
+
+    // 无线调试 / Shizuku：拿到 shell(uid 2000) 权限后直接用 input 命令注入，
+    // 与 DD-Remote 一致，不需要用户手动开启无障碍服务
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     // Signaling / local HTTP
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

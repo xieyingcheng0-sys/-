@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 无线调试 / Shizuku 权限通道，用于代替无障碍服务 -->
+    <uses-permission android:name="moe.shizuku.privileged.api" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -39,24 +41,24 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Shizuku 通过此 Provider 把 shell 服务的 binder 回传给应用 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.example.remotecontrol.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false" />
+
         <!-- 被控端：录屏前台服务 -->
         <service
             android:name=".host.CaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
-        <!-- 被控端：无障碍控制注入 -->
+        <!-- 由 Shizuku 以 shell 权限拉起的输入注入服务（无需无障碍） -->
         <service
-            android:name=".host.RemoteAccessibilityService"
-            android:exported="true"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
+            android:name=".host.ShellService"
+            android:exported="false" />
 
         <!-- 被控端：输入法注入（可选） -->
         <service

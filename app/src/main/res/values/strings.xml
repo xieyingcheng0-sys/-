@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">远控</string>
-    <string name="accessibility_description">远程控制服务需要模拟点击和滑动来操作本机，请仅在信任的场景下开启。</string>
 </resources>
