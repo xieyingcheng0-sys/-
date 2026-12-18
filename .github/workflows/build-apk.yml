@@ -38,10 +38,33 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - name: 编译 APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      # 生成自签名证书，产出正式签名的 release 包。
+      # debug 包使用 AOSP 公开密钥且带 debuggable=true，容易被 Google Play Protect 拦截；
+      # release 包用独立证书签名，可正常安装。
+      - name: 生成签名密钥
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/release.keystore \
+            -alias remotecontrol -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass remotecontrol123 -keypass remotecontrol123 \
+            -dname "CN=RemoteControl, OU=Personal, O=Personal, L=CN, ST=CN, C=CN"
+          echo "keystore generated: $(ls -l app/release.keystore)"
 
-      - name: 上传 APK
+      - name: 编译 APK
+        env:
+          KEYSTORE_PASSWORD: remotecontrol123
+          KEY_PASSWORD: remotecontrol123
+          KEY_ALIAS: remotecontrol
+        run: gradle assembleRelease assembleDebug --no-daemon --stacktrace
+
+      - name: 上传正式签名 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-control-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: 上传 debug APK
         uses: actions/upload-artifact@v4
         with:
           name: remote-control-debug-apk

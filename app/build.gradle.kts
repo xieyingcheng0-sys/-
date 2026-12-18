@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// 正式签名密钥：仅当 app/release.keystore 存在时启用（云端 CI 生成，本地无密钥也不影响编译）
+val releaseKeystore = file("release.keystore")
+val hasReleaseKey = releaseKeystore.exists()
+
 android {
     namespace = "com.example.remotecontrol"
     compileSdk = 35
@@ -11,14 +15,30 @@ android {
         applicationId = "com.example.remotecontrol"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "remotecontrol123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "remotecontrol"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "remotecontrol123"
+            }
+        }
     }
 
     buildTypes {
         getByName("release") {
+            // release 不带 android:debuggable 且用自签证书，避免 Play Protect
+            // 把 AOSP 公开 debug key 签的包判为可疑应用而硬拦截
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
